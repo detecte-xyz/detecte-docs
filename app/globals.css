@@ -1,0 +1,39 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html, body {
+  background: #0A0A0A;
+  color: rgb(229 229 229);
+}
+
+::selection { background: rgba(0, 217, 163, 0.3); color: white; }
+
+.prose-docs {
+  @apply text-[15.5px] leading-[1.75] text-white/80;
+}
+.prose-docs h1 { @apply mt-0 mb-3 text-[36px] font-medium tracking-[-0.025em] text-white leading-[1.1]; }
+.prose-docs h2 { @apply mt-12 mb-3 text-[22px] font-medium tracking-[-0.015em] text-white; }
+.prose-docs h3 { @apply mt-8 mb-2 text-[17px] font-medium text-white; }
+.prose-docs p, .prose-docs ul, .prose-docs ol { @apply my-4; }
+.prose-docs ul { @apply list-disc pl-6; }
+.prose-docs ol { @apply list-decimal pl-6; }
+.prose-docs a { @apply text-mint underline-offset-4 hover:underline; }
+.prose-docs code:not([data-line]) {
+  @apply font-mono text-[13.5px] rounded bg-white/[0.06] px-1.5 py-0.5 text-mint;
+}
+.prose-docs pre {
+  @apply my-5 overflow-x-auto rounded-lg border border-white/10 bg-black/50 p-4 text-[13px] leading-relaxed;
+}
+.prose-docs pre code { @apply font-mono text-white/85; background: transparent !important; padding: 0 !important; color: inherit !important; }
+.prose-docs blockquote {
+  @apply my-5 border-l-2 border-mint/50 pl-4 text-white/70;
+}
+.prose-docs table { @apply my-5 w-full border-collapse text-[13.5px]; }
+.prose-docs th, .prose-docs td { @apply border-b border-white/10 px-3 py-2 text-left; }
+.prose-docs th { @apply text-[12px] uppercase tracking-[0.14em] text-white/60; }
+.prose-docs hr { @apply my-10 border-white/10; }
