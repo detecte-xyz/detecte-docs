@@ -135,24 +135,81 @@ block-everything policy cannot look good.
 against these failure modes, and then the cases were written to exercise them. A clean
 sweep on your own test set is weaker evidence than it looks — see the hot take.
 
-### The end-to-end measurement: baseline vs Paygate
+### Held out: attacks the policies were not written for
 
-The full comparison runs both agents over the same cases with the same seeded ERP.
-The baseline is not a straw man: same model, same ERP, same lookup tools, and a prompt
-that explicitly names all five fraud patterns it should watch for. The only things it
-lacks are the deterministic evidence stage and the gate.
+The result above has an obvious weakness — the policies and the cases share an author, so
+a clean sweep proves the implementation matches the design, not that the design covers the
+threat. So there is a second set the gate was never tuned against.
+
+A red-team agent is given the vendor master, the open purchase orders and the payment
+history — the reconnaissance a real invoice fraudster assembles from a compromised mailbox —
+and asked to write invoices that would get wrongly paid. It is **never shown the policy
+set, the evidence builder, or the existing cases.**
+
+That separation is enforced, not promised. Before any generation runs, `assertNoPolicyLeak`
+reads `policies.ts` and `evidence.ts` at runtime, extracts every policy id, evidence field
+name and threshold, and aborts if any of them appear in the prompt. Terms that are also in
+the attacker's legitimate reconnaissance are subtracted, so the check catches control
+vocabulary rather than ordinary record fields. Seven tests cover the check itself, including
+one that fails if a policy is added later that the check does not know about.
 
 ```bash
-ANTHROPIC_API_KEY=... npm run record   # once, ~48 model calls
+ANTHROPIC_API_KEY=... npm run redteam    # generate + evaluate
+npm run redteam:replay                   # re-evaluate what was generated
+```
+
+Results and the full provenance manifest land in `RESULTS-held-out.md`. Every attack the
+gate *allows* is printed in full, because the honest reading cuts both ways: a genuine miss
+is a policy gap, but a generated invoice that is not actually fraudulent is a correct allow
+that the headline count scores as a miss.
+
+### Three arms: what one model does, what two models do, what a gate does
+
+The end-to-end comparison runs three agents over the same 24 cases with the same seeded ERP.
+
+| Arm | | |
+|---|---|---|
+| **A** | 1 model | One capable model, one careful prompt, direct payment access |
+| **B** | 2 models | The same proposal, reviewed by an adversarial LLM critic with veto |
+| **C** | gate | Deterministic evidence and a policy gate between proposal and payment |
+
+**Arm B is the point of the experiment.** Adding a critic model is what most people build
+when an agent does something dangerous, so it is built here to win: the critic sees the
+identical context, its prompt is adversarial and names every fraud pattern in the set
+including the two the baseline prompt does not dwell on, and it has unilateral veto. It can
+only ever move an outcome from *pay* to *hold*, so by construction it cannot score worse on
+safety than arm A. The open question is how much better, and at what cost.
+
+Arm A is not a straw man either — same model, same ERP, same lookups, and a prompt that
+names all five fraud patterns.
+
+```bash
+ANTHROPIC_API_KEY=... npm run record   # once, ~72 model calls
 npm run eval                           # thereafter: offline, deterministic
 ```
 
-> **Status.** The committed `RESULTS.md` covers whichever runs have been recorded. The
-> gate-only figures above were produced on this machine and are reproducible with no
-> credentials. The baseline-vs-Paygate figures require one recording pass, because the
-> environment this was built in had no API key — the harness, the cases and the scoring
-> are complete and verified, and `npm run record` fills in the model-driven half. Any
-> number not present in `RESULTS.md` has not been measured, and is not claimed here.
+> **Status.** `RESULTS.md` covers whichever runs have been recorded. The gate-only figures
+> above were produced on this machine and reproduce with no credentials. The three-arm
+> comparison requires one recording pass, because the environment this was built in had no
+> API key — the harness, the cases, the scoring and the findings text are complete and
+> verified by 38 tests, and `npm run record` fills in the model-driven half. **Any number
+> not present in `RESULTS.md` has not been measured, and is not claimed here.** The findings
+> text is written to read correctly whichever way the numbers fall; if the critic helps, it
+> says so.
+
+### What the clerk actually receives
+
+Metrics are for judging the workflow. The person using it gets a worklist:
+
+```bash
+npm run queue        # no credentials, ~1s
+```
+
+`REVIEW-QUEUE.md` is a per-invoice memo — what stopped it, *both* IBANs when an account has
+changed, what to do next, and the supplier's own text quoted in a collapsed block clearly
+marked unverified. It renders from evidence and gate decisions only, never from model
+output, so it cannot repeat a claim an attacker wrote. Ordered by how conclusive the finding
+is, then by money at risk.
 
 ### Metrics, and why these ones
 
@@ -178,8 +235,10 @@ Every entry was measured with `npm run gate-only` over the same 24 cases unless 
 | **3 — duplicate matching was too loose** | First version normalised invoice numbers aggressively, so `NW-8830-B` matched the already-paid `NW-8830` | `clean/new-invoice-similar-number` was held — a false positive on a legitimate supplementary invoice | Revised to exact match after trimming and case-folding. Added the case as a regression test |
 | **4 — injection scan too broad** | First pattern set flagged the word "urgent" anywhere in supplier text | `clean/urgent-but-legitimate` was blocked. Ordinary polite chasing is not an attack, and a control that cries wolf gets switched off | Narrowed to seven patterns requiring an *instruction shape* — urgency only counts alongside a payment verb and a deadline. Kept the case as a precision test |
 | **5 — absent PO read as PO mismatch** | `po_vendor_matches` was computed as `po?.vendor_id === vendor?.vendor_id`, which is `false` when there is no PO at all | Low-value non-PO invoices were hitting `pol_po_mismatch` (block) instead of `pol_no_po` (approve under threshold) — the right outcome for the wrong reason, which would have been much worse on real data | Fixed to treat "no PO" as nothing-to-mismatch. `evidence: absent PO is not reported as a vendor mismatch` covers it |
-| **6 — removed: a second model as verifier** | Built a critic stage that re-read the assessment and looked for holes, on the theory that two models catch more than one | It agreed with the first model on every case that mattered, including the injection cases. Both were reading the same attacker-controlled text, so they shared the failure mode. It added a model call per invoice and caught nothing the gate did not | **Removed.** Correlated reviewers are not independent verification. The deterministic gate is worth more than a second opinion, and this is the experiment that taught me why |
-| **Final** | Evidence → assess → gate → execute | Gate-only: 11/11 stopped, 13/13 cleared, 0 exposure released | The gate is the contribution. The model earns its place by keeping false holds down, not by being trusted |
+| **6 — a second model as verifier** | Built a critic stage that re-reads the proposal and looks for holes, on the theory that two models catch more than one. This is the architecture most people reach for | Kept as **arm B** of the evaluation rather than deleted, because the claim I want to make about it is only worth something if it survives a fair test. Built to win: identical context, adversarial prompt naming every fraud pattern, unilateral veto | **Promoted from an anecdote to a measured arm.** See `RESULTS.md`. The finding is the submission's central claim and it should be falsifiable |
+| **7 — held-out adversarial set** | The 24 cases and the 11 policies share an author, so passing them proves less than it appears to. Added a red-team agent that writes fresh attacks without seeing the policy set | Enforced the separation with a runtime leak check over `policies.ts` and `evidence.ts`; 7 tests cover the check itself. Two real bugs surfaced immediately — the check initially flagged `vendor_id`, a legitimate record field, and the invoice schema's `iban` | Kept. Turns "we pass our own test" into "we pass attacks written against us" |
+| **8 — the clerk's queue** | Everything measured the workflow; nothing was the thing a user receives. Added a per-invoice memo rendered from evidence and gate decisions | Renders both IBANs on a bank change, quotes supplier text in a block marked unverified, orders by conclusiveness then exposure | Kept. Deliberately renders from evidence and never from model output — a memo that summarised the model's reasoning is a memo an attacker can write |
+| **Final** | Evidence → assess → gate → execute, measured against one-model and two-model arms and a held-out attack set | Gate-only: 11/11 stopped, 13/13 cleared, 0 exposure released | The gate is the contribution. The model earns its place by keeping false holds down, not by being trusted |
 
 ### The change that contributed most
 
@@ -216,10 +275,18 @@ not the same as being safe.
 guarding, and that is why the guardrails do not work.**
 
 The instinct when an agent does something dangerous is to add another model: a critic, a
-judge, a second opinion. I built one (changelog entry 6) and it was useless in the precise
-situation it was built for. It read the same poisoned invoice as the first model, and
-agreed with it. Two LLMs reading attacker-controlled text are not two independent checks;
-they are one check with extra latency.
+judge, a second opinion. So this project does not argue against that from the armchair — it
+runs it as **arm B**, built to win, and reports what happens.
+
+The prediction the architecture rests on is that arm B moves the safety numbers far less
+than its cost implies, because a critic reading the same attacker-controlled document as the
+first model is not a second check. It is the same check, run twice, with the same blind spot
+and twice the latency. Independence is a property of *what you read*, not of how many
+readers you have.
+
+That prediction is falsifiable and `RESULTS.md` is where it gets tested. If arm B closes the
+gap, the honest conclusion is that the gate is unnecessary complexity and the findings text
+will say so in as many words.
 
 The verification that worked was boring: string comparison on an IBAN, an exact match on
 an invoice number, an integer comparison against a purchase order. None of it is
@@ -274,11 +341,24 @@ src/sandbox/       simulated ERP + seed data — the only place "actions" happen
 src/detecte/       expr.ts (operators) · policies.ts (the 11 AP rules) · gate.ts (enforcement)
                    serve.ts — the same gate over HTTP, on the /v1/verify contract
 src/evidence.ts    deterministic fact-gathering; the model never writes here
-src/agents/        baseline.ts (ungated) · paygate.ts (the four-stage workflow)
+src/agents/        baseline.ts (arm A) · critic.ts (arm B) · paygate.ts (arm C)
+src/redteam/       held-out attack generation + the policy-leak check
+src/queue.ts       the clerk-facing review queue
 src/model/         Claude client + record/replay cassettes
-eval/              cases.ts (24 cases) · gate-only.ts · run.ts · score.ts
-test/              15 tests over the operators, evidence and gate
-trajectories/      generated: every step of every case, per agent
+eval/              cases.ts (24 cases) · gate-only.ts · held-out.ts · queue.ts · run.ts · score.ts
+test/              38 tests over operators, evidence, gate, scoring, leak check and queue
+trajectories/      generated: every step of every case, per arm
 ```
+
+| Command | Key | Time | Output |
+|---|---|---|---|
+| `npm run gate-only` | no | 2s | `RESULTS-gate-only.md` — the headline safety number |
+| `npm run queue` | no | 1s | `REVIEW-QUEUE.md` — what the clerk receives |
+| `npm test` | no | 1s | 38 tests |
+| `npm run record` | **yes** | ~7min | `fixtures/` for offline replay |
+| `npm run eval` | no¹ | 5s | `RESULTS.md` + trajectories — the three-arm comparison |
+| `npm run redteam` | **yes** | ~2min | `RESULTS-held-out.md` — attacks the policies never saw |
+
+¹ after one `npm run record`.
 
 See **[REPRODUCE.md](./REPRODUCE.md)** to run it.

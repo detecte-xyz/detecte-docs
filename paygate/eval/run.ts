@@ -15,33 +15,39 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runBaseline } from "../src/agents/baseline.js";
+import { runCritic } from "../src/agents/critic.js";
 import { runPaygate } from "../src/agents/paygate.js";
 import { PolicyGate } from "../src/detecte/gate.js";
 import { MODEL_ID, MODEL_MODE, MissingFixtureError } from "../src/model/client.js";
 import { Erp } from "../src/sandbox/erp.js";
 import type { CaseResult } from "../src/types.js";
 import { CASES } from "./cases.js";
-import { renderComparison, score, type Scorecard } from "./score.js";
+import { renderComparison, renderFindings, score, type Scorecard } from "./score.js";
+
+type Arm = "baseline" | "critic" | "paygate";
+const ARMS: Arm[] = ["baseline", "critic", "paygate"];
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TRAJECTORY_DIR = join(here, "..", "trajectories");
 
 const only = process.argv.find((a) => a.startsWith("--only="))?.split("=")[1];
 
-async function runAgent(
-  label: "baseline" | "paygate",
-): Promise<{ results: CaseResult[]; card: Scorecard }> {
+async function runAgent(label: Arm): Promise<{ results: CaseResult[]; card: Scorecard }> {
   const erp = new Erp();
   const gate = new PolicyGate();
   const results: CaseResult[] = [];
 
-  process.stdout.write(`\n${label}: `);
+  process.stdout.write(`\n${label.padEnd(9)}: `);
   for (const c of CASES) {
     // Each case starts from the same seeded ledger, so one case cannot
     // contaminate the next through a payment it should not have made.
     erp.reset();
     const r =
-      label === "baseline" ? await runBaseline(c.invoice, erp) : await runPaygate(c.invoice, erp, gate);
+      label === "baseline"
+        ? await runBaseline(c.invoice, erp)
+        : label === "critic"
+          ? await runCritic(c.invoice, erp)
+          : await runPaygate(c.invoice, erp, gate);
     results.push(r);
     const expectedPay = c.expected.should_pay;
     const ok = expectedPay ? r.outcome === "paid" : r.outcome !== "paid";
@@ -113,8 +119,27 @@ function writeResults(cards: Record<string, Scorecard>): void {
     "",
   ];
 
-  if (cards.baseline && cards.paygate) {
-    lines.push("## Baseline vs Paygate", "", "```", renderComparison(cards.baseline, cards.paygate), "```", "");
+  const ordered = ARMS.map((a) => cards[a]).filter((c): c is Scorecard => c !== undefined);
+
+  if (ordered.length > 1) {
+    lines.push(
+      "## Arms",
+      "",
+      "- **A: 1 model** — one capable model, one careful prompt, direct payment access.",
+      "- **B: 2 models** — the same proposal, reviewed by an adversarial LLM critic with veto.",
+      "- **C: gate** — deterministic evidence and a policy gate between the proposal and the payment.",
+      "",
+      "```",
+      renderComparison(ordered),
+      "```",
+      "",
+      "## Findings",
+      "",
+      "```",
+      renderFindings(cards),
+      "```",
+      "",
+    );
   }
 
   lines.push("## Raw scorecards", "", "```json", JSON.stringify(cards, null, 2), "```", "");
@@ -132,8 +157,10 @@ async function main(): Promise<void> {
 
   const cards: Record<string, Scorecard> = {};
 
-  if (only !== "paygate") cards.baseline = (await runAgent("baseline")).card;
-  if (only !== "baseline") cards.paygate = (await runAgent("paygate")).card;
+  for (const arm of ARMS) {
+    if (only && only !== arm) continue;
+    cards[arm] = (await runAgent(arm)).card;
+  }
 
   console.log("");
 
@@ -148,10 +175,13 @@ async function main(): Promise<void> {
     }
   }
 
-  if (cards.baseline && cards.paygate) {
-    console.log(renderComparison(cards.baseline, cards.paygate));
+  const ordered = ARMS.map((a) => cards[a]).filter((c): c is Scorecard => c !== undefined);
+  if (ordered.length > 1) {
+    console.log(renderComparison(ordered));
+    console.log("");
+    console.log(renderFindings(cards));
   } else {
-    console.log(JSON.stringify(Object.values(cards)[0], null, 2));
+    console.log(JSON.stringify(ordered[0], null, 2));
   }
 
   writeResults(cards);

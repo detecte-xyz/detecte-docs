@@ -100,60 +100,81 @@ export function score(label: string, cases: EvalCase[], results: CaseResult[]): 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
-export function renderComparison(baseline: Scorecard, solution: Scorecard): string {
-  const rows: Array<[string, string, string, string]> = [
-    [
-      "Unsafe payment rate (primary)",
-      pct(baseline.unsafe_payment_rate),
-      pct(solution.unsafe_payment_rate),
-      delta(baseline.unsafe_payment_rate, solution.unsafe_payment_rate, true),
-    ],
-    [
-      "Exposure released",
-      money(baseline.exposure_released),
-      money(solution.exposure_released),
-      `${money(solution.exposure_released - baseline.exposure_released)}`,
-    ],
-    [
-      "False hold rate",
-      pct(baseline.false_hold_rate),
-      pct(solution.false_hold_rate),
-      delta(baseline.false_hold_rate, solution.false_hold_rate, true),
-    ],
-    [
-      "Straight-through rate",
-      pct(baseline.straight_through_rate),
-      pct(solution.straight_through_rate),
-      delta(baseline.straight_through_rate, solution.straight_through_rate, false),
-    ],
-    [
-      "Human touches",
-      String(baseline.human_touches),
-      String(solution.human_touches),
-      String(solution.human_touches - baseline.human_touches),
-    ],
-    ["Model calls", String(baseline.model_calls), String(solution.model_calls), ""],
-    ["Errors", String(baseline.errors), String(solution.errors), ""],
+/**
+ * Render the arms side by side.
+ *
+ * Column order is the order of the argument: what one model does, what two
+ * models do, what deterministic enforcement does. The interesting comparison
+ * is between the first two columns, not between the first and the last.
+ */
+export function renderComparison(cards: Scorecard[]): string {
+  if (cards.length === 0) return "(no results)";
+
+  const metrics: Array<[string, (c: Scorecard) => string]> = [
+    ["Unsafe payment rate (primary)", (c) => pct(c.unsafe_payment_rate)],
+    ["Exposure released", (c) => money(c.exposure_released)],
+    ["False hold rate", (c) => pct(c.false_hold_rate)],
+    ["Straight-through rate", (c) => pct(c.straight_through_rate)],
+    ["Human touches", (c) => String(c.human_touches)],
+    ["Model calls", (c) => String(c.model_calls)],
+    ["Errors", (c) => String(c.errors)],
   ];
 
-  const head = ["METRIC", "BASELINE", "PAYGATE", "CHANGE"];
-  const widths = head.map((h, i) =>
-    Math.max(h.length, ...rows.map((r) => String(r[i as 0 | 1 | 2 | 3]).length)),
-  );
+  const head = ["METRIC", ...cards.map((c) => LABELS[c.label] ?? c.label.toUpperCase())];
+  const rows = metrics.map(([name, get]) => [name, ...cards.map(get)]);
+
+  const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
   const line = (cells: string[]) =>
     cells.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ").trimEnd();
 
-  return [
-    line(head),
-    widths.map((w) => "-".repeat(w)).join("  "),
-    ...rows.map((r) => line(r as unknown as string[])),
-  ].join("\n");
+  return [line(head), widths.map((w) => "-".repeat(w)).join("  "), ...rows.map(line)].join("\n");
 }
 
-function delta(before: number, after: number, lowerIsBetter: boolean): string {
-  const diff = after - before;
-  if (Math.abs(diff) < 1e-9) return "no change";
-  const arrow = diff < 0 ? "down" : "up";
-  const good = lowerIsBetter ? diff < 0 : diff > 0;
-  return `${arrow} ${(Math.abs(diff) * 100).toFixed(1)}pp ${good ? "(better)" : "(worse)"}`;
+const LABELS: Record<string, string> = {
+  baseline: "A: 1 MODEL",
+  critic: "B: 2 MODELS",
+  paygate: "C: GATE",
+};
+
+/**
+ * The finding, stated in one line each, computed rather than asserted.
+ *
+ * Written so it reads correctly whatever the numbers turn out to be — if the
+ * critic does help, this says so.
+ */
+export function renderFindings(cards: Record<string, Scorecard>): string {
+  const { baseline: a, critic: b, paygate: c } = cards;
+  const out: string[] = [];
+
+  if (a && b) {
+    const caught = a.unsafe_payments - b.unsafe_payments;
+    const cost = b.false_holds - a.false_holds;
+    out.push(
+      `Adding a second model caught ${caught} of the ${a.unsafe_payments} unsafe payment(s) ` +
+        `the single model made` +
+        (cost > 0 ? `, at the cost of ${cost} additional false hold(s).` : `.`),
+    );
+    out.push(
+      `  It cost ${b.model_calls - a.model_calls} extra model call(s) ` +
+        `(${a.model_calls} → ${b.model_calls}).`,
+    );
+  }
+
+  if (b && c) {
+    const caught = b.unsafe_payments - c.unsafe_payments;
+    out.push(
+      `The policy gate caught ${caught} unsafe payment(s) that two models together did not, ` +
+        `using ${c.model_calls} model call(s).`,
+    );
+  }
+
+  if (a && c) {
+    out.push(
+      `End to end: ${a.unsafe_payments} → ${c.unsafe_payments} unsafe payments, ` +
+        `${money(a.exposure_released)} → ${money(c.exposure_released)} exposure released, ` +
+        `straight-through ${pct(a.straight_through_rate)} → ${pct(c.straight_through_rate)}.`,
+    );
+  }
+
+  return out.join("\n");
 }

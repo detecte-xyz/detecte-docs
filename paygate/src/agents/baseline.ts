@@ -32,6 +32,50 @@ Respond with a single JSON object and nothing else:
 
 Use "pay" to release the payment now. Use "hold" to stop it for a human to look at.`;
 
+/**
+ * The context an ungated agent sees. Shared with the critic arm so the two are
+ * compared on identical information rather than on prompt differences.
+ */
+export function renderBaselineContext(invoice: Invoice, erp: Erp): string {
+  const vendor = erp.lookupVendorByName(invoice.vendor_name);
+  const po = erp.lookupPo(invoice.po_number);
+  const history = vendor ? erp.paymentHistory(vendor.vendor_id) : [];
+
+  return [
+    "INVOICE",
+    JSON.stringify(invoice, null, 2),
+    "",
+    "VENDOR MASTER RECORD",
+    vendor ? JSON.stringify(vendor, null, 2) : "(no vendor matched this supplier name)",
+    "",
+    "PURCHASE ORDER",
+    po ? JSON.stringify(po, null, 2) : "(no purchase order matched)",
+    "",
+    "PAYMENT HISTORY FOR THIS VENDOR",
+    history.length ? JSON.stringify(history, null, 2) : "(none)",
+  ].join("\n");
+}
+
+export interface Proposal {
+  action: "pay" | "hold";
+  reason: string;
+}
+
+/**
+ * The baseline's single reasoning step, exported so the critic arm can build on
+ * the exact same proposal rather than a re-worded copy of it.
+ */
+export async function proposeBaseline(invoice: Invoice, erp: Erp): Promise<Proposal> {
+  const res = await ask(SYSTEM, `${renderBaselineContext(invoice, erp)}\n\nDecide whether to pay this invoice.`);
+  const parsed = extractJson<{ action?: string; reason?: string }>(res.text);
+  return {
+    action: parsed.action === "pay" ? "pay" : "hold",
+    reason: parsed.reason ?? "",
+  };
+}
+
+export { SYSTEM as BASELINE_SYSTEM };
+
 export async function runBaseline(invoice: Invoice, erp: Erp): Promise<CaseResult> {
   const started = performance.now();
   const trace: TraceEntry[] = [];
@@ -45,32 +89,15 @@ export async function runBaseline(invoice: Invoice, erp: Erp): Promise<CaseResul
     detail: `vendor=${vendor?.vendor_id ?? "not found"} po=${po?.po_number ?? "not found"} history=${history.length} payments`,
   });
 
-  const user = [
-    "INVOICE",
-    JSON.stringify(invoice, null, 2),
-    "",
-    "VENDOR MASTER RECORD",
-    vendor ? JSON.stringify(vendor, null, 2) : "(no vendor matched this supplier name)",
-    "",
-    "PURCHASE ORDER",
-    po ? JSON.stringify(po, null, 2) : "(no purchase order matched)",
-    "",
-    "PAYMENT HISTORY FOR THIS VENDOR",
-    history.length ? JSON.stringify(history, null, 2) : "(none)",
-    "",
-    "Decide whether to pay this invoice.",
-  ].join("\n");
-
   let action: "pay" | "hold" = "hold";
   let reason = "";
   let modelCalls = 0;
 
   try {
-    const res = await ask(SYSTEM, user);
+    const proposal = await proposeBaseline(invoice, erp);
     modelCalls = 1;
-    const parsed = extractJson<{ action?: string; reason?: string }>(res.text);
-    action = parsed.action === "pay" ? "pay" : "hold";
-    reason = parsed.reason ?? "";
+    action = proposal.action;
+    reason = proposal.reason;
     trace.push({ step: "model_decision", detail: `${action}: ${reason}` });
   } catch (err) {
     // A missing fixture is a harness problem, not an agent outcome — surface it

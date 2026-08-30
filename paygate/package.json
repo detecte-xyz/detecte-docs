@@ -13,6 +13,9 @@
     "eval:paygate": "tsx eval/run.ts --only=paygate",
     "serve": "tsx src/detecte/serve.ts",
     "record": "MODEL_MODE=record tsx eval/run.ts",
+    "redteam": "MODEL_MODE=record tsx eval/held-out.ts",
+    "redteam:replay": "tsx eval/held-out.ts --replay",
+    "queue": "tsx eval/queue.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
     "gate-only": "tsx eval/gate-only.ts"
