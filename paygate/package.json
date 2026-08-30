@@ -1,0 +1,28 @@
+{
+  "name": "paygate",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An agentic accounts-payable workflow with a runtime policy gate.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "eval": "tsx eval/run.ts",
+    "eval:baseline": "tsx eval/run.ts --only=baseline",
+    "eval:paygate": "tsx eval/run.ts --only=paygate",
+    "serve": "tsx src/detecte/serve.ts",
+    "record": "MODEL_MODE=record tsx eval/run.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "gate-only": "tsx eval/gate-only.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.122.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.5.3"
+  }
+}
