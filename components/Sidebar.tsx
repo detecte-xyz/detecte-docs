@@ -55,10 +55,23 @@ const NAV: Array<{ section: string; items: Array<{ href: string; label: string }
     items: [
       { href: "/policies/writing-policies", label: "Writing policies" },
       { href: "/policies/operators-reference", label: "Operators reference" },
+      { href: "/policies/testing-policies", label: "Testing policies" },
+      { href: "/policies/best-practices", label: "Best practices" },
       { href: "/policies/recipes/transaction-limits", label: "Recipe: Transaction limits" },
       { href: "/policies/recipes/data-access-control", label: "Recipe: Data access" },
       { href: "/policies/recipes/approval-workflows", label: "Recipe: Approvals" },
       { href: "/policies/recipes/off-hours-restrictions", label: "Recipe: Off-hours" },
+      { href: "/policies/recipes/bulk-action-prevention", label: "Recipe: Bulk actions" },
+    ],
+  },
+  {
+    section: "Guides",
+    items: [
+      { href: "/guides/reference-implementation", label: "Reference implementation" },
+      { href: "/guides/first-agent", label: "Your first agent" },
+      { href: "/guides/kya-verification", label: "KYA verification" },
+      { href: "/guides/multi-agent-systems", label: "Multi-agent systems" },
+      { href: "/guides/migrating-from-x", label: "Migrating to Detecte" },
     ],
   },
   {
