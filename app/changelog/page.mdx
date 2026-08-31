@@ -6,6 +6,18 @@ export const metadata = { title: "Changelog" };
 
 What's shipped, in reverse-chronological order.
 
+## 2026-08-31 — Reference implementation
+
+**Added**
+
+- **[Reference implementation](/guides/reference-implementation)** — a complete accounts-payable workflow in [`examples/paygate`](https://github.com/detecte-xyz/detecte-docs/tree/master/examples/paygate). Four stages (deterministic evidence → model assessment → `verify()` → execute), 11 policies, a 24-case evaluation set, and 38 tests. Clones and runs in two seconds with no API key.
+- **[Testing policies](/policies/testing-policies)** — how to measure a policy set: worst-case evaluation with the agent assumed compromised, two-sided metrics so block-everything cannot look good, and held-out red-teaming with a runtime check that the generator never saw the policies.
+- The **Guides** section is now in the sidebar. `best-practices` and the bulk-actions recipe were reachable by URL but unlisted; both are now linked.
+
+**Notes**
+
+- The reference implementation ships a local, in-process implementation of the `/v1/verify` contract so the example runs offline and deterministically. The policies in it are documents `policies.create()` accepts unchanged — pointing it at a real workspace is a transport swap, not a rewrite.
+
 ## 2026-06-20 — Phase 2 Stage 1 + 2
 
 **Added**

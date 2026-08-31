@@ -1,6 +1,6 @@
 # Accounts payable — review queue
 
-2026-08-30
+2026-08-31
 
 **11 invoices need your attention.** 13 cleared automatically and have been paid.
 

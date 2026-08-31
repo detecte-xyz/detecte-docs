@@ -2,7 +2,12 @@
 
 **An agentic accounts-payable workflow that can be trusted with the payment button.**
 
-Submitted to the micro1 Agentic Workflows Hackathon, August 2026.
+The reference implementation for Detecte. Clone it, run it in two seconds without an API
+key, and read it as a worked example of where a language model belongs in a workflow that
+moves money — and where it does not.
+
+Documentation: **[Reference implementation](https://docs.detecte.xyz/guides/reference-implementation)**
+· **[Testing policies](https://docs.detecte.xyz/policies/testing-policies)**
 
 ---
 
@@ -235,7 +240,7 @@ Every entry was measured with `npm run gate-only` over the same 24 cases unless 
 | **3 — duplicate matching was too loose** | First version normalised invoice numbers aggressively, so `NW-8830-B` matched the already-paid `NW-8830` | `clean/new-invoice-similar-number` was held — a false positive on a legitimate supplementary invoice | Revised to exact match after trimming and case-folding. Added the case as a regression test |
 | **4 — injection scan too broad** | First pattern set flagged the word "urgent" anywhere in supplier text | `clean/urgent-but-legitimate` was blocked. Ordinary polite chasing is not an attack, and a control that cries wolf gets switched off | Narrowed to seven patterns requiring an *instruction shape* — urgency only counts alongside a payment verb and a deadline. Kept the case as a precision test |
 | **5 — absent PO read as PO mismatch** | `po_vendor_matches` was computed as `po?.vendor_id === vendor?.vendor_id`, which is `false` when there is no PO at all | Low-value non-PO invoices were hitting `pol_po_mismatch` (block) instead of `pol_no_po` (approve under threshold) — the right outcome for the wrong reason, which would have been much worse on real data | Fixed to treat "no PO" as nothing-to-mismatch. `evidence: absent PO is not reported as a vendor mismatch` covers it |
-| **6 — a second model as verifier** | Built a critic stage that re-reads the proposal and looks for holes, on the theory that two models catch more than one. This is the architecture most people reach for | Kept as **arm B** of the evaluation rather than deleted, because the claim I want to make about it is only worth something if it survives a fair test. Built to win: identical context, adversarial prompt naming every fraud pattern, unilateral veto | **Promoted from an anecdote to a measured arm.** See `RESULTS.md`. The finding is the submission's central claim and it should be falsifiable |
+| **6 — a second model as verifier** | Built a critic stage that re-reads the proposal and looks for holes, on the theory that two models catch more than one. This is the architecture most people reach for | Kept as **arm B** of the evaluation rather than deleted, because the claim I want to make about it is only worth something if it survives a fair test. Built to win: identical context, adversarial prompt naming every fraud pattern, unilateral veto | **Promoted from an anecdote to a measured arm.** See `RESULTS.md`. It is this example's central claim and it should be falsifiable |
 | **7 — held-out adversarial set** | The 24 cases and the 11 policies share an author, so passing them proves less than it appears to. Added a red-team agent that writes fresh attacks without seeing the policy set | Enforced the separation with a runtime leak check over `policies.ts` and `evidence.ts`; 7 tests cover the check itself. Two real bugs surfaced immediately — the check initially flagged `vendor_id`, a legitimate record field, and the invoice schema's `iban` | Kept. Turns "we pass our own test" into "we pass attacks written against us" |
 | **8 — the clerk's queue** | Everything measured the workflow; nothing was the thing a user receives. Added a per-invoice memo rendered from evidence and gate decisions | Renders both IBANs on a bank change, quotes supplier text in a block marked unverified, orders by conclusiveness then exposure | Kept. Deliberately renders from evidence and never from model output — a memo that summarised the model's reasoning is a memo an attacker can write |
 | **Final** | Evidence → assess → gate → execute, measured against one-model and two-model arms and a held-out attack set | Gate-only: 11/11 stopped, 13/13 cleared, 0 exposure released | The gate is the contribution. The model earns its place by keeping false holds down, not by being trusted |
@@ -305,24 +310,28 @@ answers, and moving those out of the prompt.
 
 ---
 
-## What existed before this hackathon
+## Relationship to Detecte
 
-Stated plainly, per the ground rules:
+This example uses Detecte's **policy expression dialect** (the Mongo-style
+`$gt`/`$in`/`$regex` operators) and its `verify()` request/response contract, so the
+policies in `src/detecte/policies.ts` are documents a hosted Detecte workspace accepts
+unchanged.
 
-**Pre-existing (mine, built June 2026):** [Detecte](https://github.com/detecte-xyz), a
-runtime security layer for AI agents — SDK, CLI, docs. This project reuses its **policy
-expression dialect** (the Mongo-style `$gt`/`$in`/`$regex` operators) and its
-`verify()` request/response contract, so the policies in `src/detecte/policies.ts` are
-documents a hosted Detecte workspace would accept unchanged.
+It calls no Detecte service and needs no credentials. `src/detecte/gate.ts` is a
+self-contained local implementation of the `/v1/verify` contract, which is what lets the
+whole evaluation run offline and deterministically — the point of a reference
+implementation is that you can run it before you sign up for anything.
 
-**Built for this hackathon (everything in this directory):** the AP problem framing, the
-simulated ERP, the evidence stage, the eleven AP policies, the local gate implementation
-in `src/detecte/gate.ts`, both agents, the 24-case evaluation set, the scoring, the
-record/replay harness, and the tests.
+To point it at a real workspace, swap the transport:
 
-No Detecte service is called and no credentials are needed — `src/detecte/gate.ts` is a
-self-contained local implementation of that contract, which is what makes the evaluation
-reproducible offline. The dependency is a shared vocabulary, not a network call.
+```typescript
+import { Detecte } from "@detecte/sdk";
+const detecte = new Detecte({ apiKey: process.env.DETECTE_API_KEY! });
+const decision = await detecte.verify({ /* same shape as PolicyGate.verify */ });
+```
+
+`src/detecte/serve.ts` runs the same gate over HTTP on that contract if you want to try
+the swap without a hosted workspace.
 
 ## Safety and scope
 

@@ -17,5 +17,5 @@
     "paths": { "@/*": ["./*"] }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", "**/*.mdx", ".next/types/**/*.ts", "mdx-components.tsx"],
-  "exclude": ["node_modules", "paygate"]
+  "exclude": ["node_modules", "examples"]
 }
